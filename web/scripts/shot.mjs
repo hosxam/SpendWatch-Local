@@ -1,0 +1,16 @@
+import { chromium } from 'playwright-core';
+const [, , route = 'home', name = 'shot', skin = ''] = process.argv;
+const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome' });
+const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, colorScheme: 'dark' });
+const page = await context.newPage();
+const errors = [];
+page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') errors.push(m.type() + ': ' + m.text()); });
+page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
+page.on('requestfailed', (r) => errors.push('requestfailed: ' + r.url()));
+if (skin) await page.addInitScript((s) => localStorage.setItem('spendwatch-skin', s), skin);
+await page.goto('http://127.0.0.1:4173/#/' + route);
+await page.waitForSelector('.shell', { timeout: 8000 });
+await page.waitForTimeout(1200);
+await page.screenshot({ path: `/tmp/shots/${name}.png`, fullPage: true });
+console.log(errors.length ? errors.join('\n') : 'no console errors');
+await browser.close();
