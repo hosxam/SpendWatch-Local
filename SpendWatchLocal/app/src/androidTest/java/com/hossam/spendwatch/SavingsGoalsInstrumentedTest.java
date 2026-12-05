@@ -80,39 +80,6 @@ public class SavingsGoalsInstrumentedTest {
         assertEquals(0, db.getSavingsGoals().get(0).getSavedAmount(), 0.001);
     }
 
-    @Test public void percentageMatchesBudgetAndGoalExamples() {
-        assertEquals(40, DonutProgressView.percentOf(20, 50)); // budget: 30 spent, 20 left
-        assertEquals(38, DonutProgressView.percentOf(19, 50)); // spend 1 AED more
-        assertEquals(60, DonutProgressView.percentOf(300, 500)); // savings progress
-        assertEquals(0, DonutProgressView.percentOf(-10, 50));
-        assertEquals(100, DonutProgressView.percentOf(99, 50));
-        assertEquals(0, DonutProgressView.percentOf(30, 0));
-    }
-
-    @Test public void donutActuallyRendersBothStates() {
-        final AtomicReference<Throwable> error = new AtomicReference<>();
-        InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
-            try {
-                DonutProgressView ring = new DonutProgressView(context);
-                ring.configure(20, 50, "LEFT", UiKit.GREEN);
-                assertEquals(40, ring.getDisplayedPercent());
-                int measure = View.MeasureSpec.makeMeasureSpec(UiKit.dp(context, 108),
-                        View.MeasureSpec.EXACTLY);
-                ring.measure(measure, measure);
-                ring.layout(0, 0, ring.getMeasuredWidth(), ring.getMeasuredHeight());
-                Bitmap bitmap = Bitmap.createBitmap(ring.getWidth(), ring.getHeight(),
-                        Bitmap.Config.ARGB_8888);
-                ring.draw(new Canvas(bitmap));
-                assertTrue("Donut should render visible pixels", bitmap.getPixel(
-                        ring.getWidth()/2, UiKit.dp(context, 14)) != 0);
-                bitmap.recycle();
-                ring.configure(300, 500, "SAVED", UiKit.PURPLE);
-                assertEquals(60, ring.getDisplayedPercent());
-            } catch (Throwable t) { error.set(t); }
-        });
-        if (error.get() != null) throw new AssertionError(error.get());
-    }
-
     @Test public void upgradingAnExistingV5DatabaseCreatesGoalsTable() {
         int transactionCount = db.getAllTransactions().size();
         // Simulate a device upgraded from v4.2: it has no goals table yet.

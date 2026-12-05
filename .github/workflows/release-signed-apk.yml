@@ -82,8 +82,13 @@ jobs:
           }
           "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging "$APK" > apk_badging.txt
           grep -q "package: name='com.hossam.spendwatch'" apk_badging.txt
-          if "$ANDROID_HOME/build-tools/34.0.0/aapt" dump permissions "$APK" | grep -q "android.permission.INTERNET"; then
-            echo "::error::SpendWatch must remain offline-only."
+          # The only permissions SpendWatch may ever request. INTERNET is used solely to
+          # download the app's own interface; anything else here is a privacy regression.
+          "$ANDROID_HOME/build-tools/34.0.0/aapt" dump permissions "$APK" | grep "uses-permission" | sort > apk_permissions.txt
+          cat apk_permissions.txt
+          UNEXPECTED=$(grep -v -E "name='android.permission.(INTERNET|POST_NOTIFICATIONS|RECEIVE_BOOT_COMPLETED|RECEIVE_SMS)'" apk_permissions.txt | grep -v "DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" || true)
+          if [ -n "$UNEXPECTED" ]; then
+            echo "::error::Unexpected permission requested: $UNEXPECTED"
             exit 1
           fi
           echo "Signature verified against the fixed permanent certificate."

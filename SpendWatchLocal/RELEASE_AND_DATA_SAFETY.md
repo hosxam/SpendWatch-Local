@@ -45,7 +45,7 @@ after verification, keeping a local pre-import fallback file.
 
 The database contains transaction history, budgets, goals, recurring bills,
 merchant-learning preferences, and income settings. **Backups are not encrypted**
-and must be stored privately. No internet permission is required.
+and must be stored privately. Backup and restore never use the network.
 
 ## Quality assurance
 PR builds must compile and pass Android emulator tests, including the
@@ -53,3 +53,15 @@ PR builds must compile and pass Android emulator tests, including the
 The temporary key in the PR CI build test is disposable and NEVER uploaded as
 a user release artifact. Only the pinned permanent signing identity is valid
 for user-distributed updates.
+
+## Version 5: web interface inside the app
+From v5 the screens are the web app in `/web`, loaded from the project's GitHub
+page. Interface updates are published by pushing to `main` (the `SpendWatch web
+app` workflow) and reach the phone the next time the app is opened online. No
+APK reinstall is needed for them. A new APK is needed only when the native
+shell changes (capture, widget, reminders), and it installs over the old one
+because the signing certificate and package name are unchanged.
+
+The SQLite database file is the same one earlier versions used. Updating from
+a v4 release signed with the permanent certificate keeps every record with no
+migration step.

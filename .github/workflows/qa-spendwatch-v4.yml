@@ -55,10 +55,12 @@ jobs:
           APK=SpendWatchLocal/app/build/outputs/apk/debug/app-debug.apk
           /usr/local/lib/android/sdk/build-tools/34.0.0/apksigner verify --verbose "$APK"
           /usr/local/lib/android/sdk/build-tools/34.0.0/aapt2 dump permissions "$APK" | tee /tmp/permissions.txt
-          if grep -q "android.permission.INTERNET" /tmp/permissions.txt; then
-            echo "FAIL: INTERNET permission found"
+          # INTERNET is allowed only for downloading the app's own interface.
+          if grep "uses-permission" /tmp/permissions.txt | grep -v -E "android.permission.(INTERNET|POST_NOTIFICATIONS|RECEIVE_BOOT_COMPLETED|RECEIVE_SMS)" | grep -v "DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"; then
+            echo "FAIL: unexpected permission found"
             exit 1
           fi
+          grep -q "android.permission.INTERNET" /tmp/permissions.txt
           grep -q "android.permission.POST_NOTIFICATIONS" /tmp/permissions.txt
           grep -q "android.permission.RECEIVE_BOOT_COMPLETED" /tmp/permissions.txt
           grep -q "android.permission.RECEIVE_SMS" /tmp/permissions.txt
