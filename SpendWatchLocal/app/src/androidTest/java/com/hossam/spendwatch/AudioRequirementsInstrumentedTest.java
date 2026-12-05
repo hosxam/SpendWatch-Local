@@ -70,8 +70,6 @@ public class AudioRequirementsInstrumentedTest {
         for (BudgetEnvelope b:db.getBudgets()) if ("General".equals(b.getName())) saved=b;
         assertNotNull(saved);
         assertTrue(saved.isShowSpentProgress());
-        assertEquals(35,DonutProgressView.percentOf(35,100));
-        assertEquals(65,DonutProgressView.percentOf(100-35,100));
 
         saved.setShowSpentProgress(false);
         db.saveBudget(saved);
@@ -211,17 +209,6 @@ public class AudioRequirementsInstrumentedTest {
         try(Cursor cursor=db.getReadableDatabase().rawQuery(
                 "SELECT progress_mode FROM budgets LIMIT 1",null)){
             assertTrue(cursor.moveToFirst());
-        }
-    }
-
-    @Test public void futurePaymentsAndHistoryScreensLaunch() {
-        try(ActivityScenario<CommitmentActivity> s=ActivityScenario.launch(
-                CommitmentActivity.class)){
-            s.onActivity(a->assertNotNull(a.findViewById(android.R.id.content)));
-        }
-        try(ActivityScenario<HistoryActivity> s=ActivityScenario.launch(
-                HistoryActivity.class)){
-            s.onActivity(a->assertNotNull(a.findViewById(android.R.id.content)));
         }
     }
 

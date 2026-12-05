@@ -1195,6 +1195,168 @@ public class SpendDatabase extends SQLiteOpenHelper {
         return spent + (averageDaily * remainingDays) + getUpcomingRecurringAedThisMonth();
     }
 
+    // ------------------------------------------------------------------
+    // Web interface bridge. The web UI reads every table as JSON and sends
+    // back plain row operations. Table and column names are checked against
+    // the real schema, and values are always bound, never concatenated.
+    // ------------------------------------------------------------------
+
+    private static final String[] BRIDGE_TABLES = {
+            TABLE_TRANSACTIONS, TABLE_BUDGETS, TABLE_RECURRING, TABLE_SETTINGS,
+            TABLE_SAVINGS_GOALS, TABLE_CYCLE_ARCHIVE, TABLE_COMMITMENTS,
+            TABLE_BALANCE_SNAPSHOTS, TABLE_SALARY_PLANS, TABLE_MERCHANT_RULES
+    };
+
+    private static boolean isBridgeTable(String name) {
+        for (String table : BRIDGE_TABLES) if (table.equals(name)) return true;
+        return false;
+    }
+
+    private java.util.Set<String> columnsOf(SQLiteDatabase db, String table) {
+        java.util.Set<String> columns = new java.util.HashSet<>();
+        try (Cursor c = db.rawQuery("PRAGMA table_info(" + table + ")", null)) {
+            int nameIndex = c.getColumnIndexOrThrow("name");
+            while (c.moveToNext()) columns.add(c.getString(nameIndex));
+        }
+        return columns;
+    }
+
+    /** Every table as {"tables": {name: [rows...]}} for the web interface. */
+    public synchronized String exportStateJson() throws org.json.JSONException {
+        SQLiteDatabase db = getReadableDatabase();
+        org.json.JSONObject tables = new org.json.JSONObject();
+        for (String table : BRIDGE_TABLES) {
+            org.json.JSONArray rows = new org.json.JSONArray();
+            try (Cursor c = db.rawQuery("SELECT * FROM " + table, null)) {
+                String[] names = c.getColumnNames();
+                while (c.moveToNext()) {
+                    org.json.JSONObject row = new org.json.JSONObject();
+                    for (int i = 0; i < names.length; i++) {
+                        switch (c.getType(i)) {
+                            case Cursor.FIELD_TYPE_INTEGER: row.put(names[i], c.getLong(i)); break;
+                            case Cursor.FIELD_TYPE_FLOAT: {
+                                double value = c.getDouble(i);
+                                row.put(names[i], Double.isFinite(value) ? value : 0d);
+                                break;
+                            }
+                            case Cursor.FIELD_TYPE_STRING: row.put(names[i], c.getString(i)); break;
+                            default: row.put(names[i], org.json.JSONObject.NULL); break;
+                        }
+                    }
+                    rows.put(row);
+                }
+            }
+            tables.put(table, rows);
+        }
+        return new org.json.JSONObject().put("ok", true).put("tables", tables).toString();
+    }
+
+    private ContentValues bridgeValues(java.util.Set<String> columns, org.json.JSONObject json)
+            throws org.json.JSONException {
+        ContentValues values = new ContentValues();
+        java.util.Iterator<String> keys = json.keys();
+        while (keys.hasNext()) {
+            String key = keys.next();
+            if (!columns.contains(key))
+                throw new IllegalArgumentException("Unknown column: " + key);
+            Object value = json.get(key);
+            if (value == org.json.JSONObject.NULL) values.putNull(key);
+            else if (value instanceof Integer || value instanceof Long)
+                values.put(key, ((Number) value).longValue());
+            else if (value instanceof Number) {
+                double number = ((Number) value).doubleValue();
+                if (!Double.isFinite(number))
+                    throw new IllegalArgumentException("Invalid number for " + key);
+                values.put(key, number);
+            } else if (value instanceof String) values.put(key, (String) value);
+            else if (value instanceof Boolean) values.put(key, ((Boolean) value) ? 1 : 0);
+            else throw new IllegalArgumentException("Unsupported value for " + key);
+        }
+        return values;
+    }
+
+    /**
+     * Applies a JSON array of row operations in ONE database transaction:
+     * either every operation is saved or none is. Returns the id assigned
+     * by each insert (0 for other operations).
+     */
+    public synchronized long[] applyBridgeOps(String opsJson) throws org.json.JSONException {
+        org.json.JSONArray ops = new org.json.JSONArray(opsJson);
+        if (ops.length() > 200_000) throw new IllegalArgumentException("Too many operations");
+        long[] ids = new long[ops.length()];
+        SQLiteDatabase db = getWritableDatabase();
+        java.util.Map<String, java.util.Set<String>> schema = new java.util.HashMap<>();
+        db.beginTransaction();
+        try {
+            for (int i = 0; i < ops.length(); i++) {
+                org.json.JSONObject op = ops.getJSONObject(i);
+                String kind = op.getString("op");
+                String table = op.getString("table");
+                if (!isBridgeTable(table))
+                    throw new IllegalArgumentException("Unknown table: " + table);
+                java.util.Set<String> columns = schema.get(table);
+                if (columns == null) {
+                    columns = columnsOf(db, table);
+                    schema.put(table, columns);
+                }
+                if ("clear".equals(kind)) {
+                    db.delete(table, null, null);
+                    continue;
+                }
+                String where = null;
+                String[] whereArgs = null;
+                if ("update".equals(kind) || "delete".equals(kind)) {
+                    org.json.JSONObject condition = op.getJSONObject("where");
+                    if (condition.length() == 0)
+                        throw new IllegalArgumentException("A condition is required");
+                    StringBuilder sql = new StringBuilder();
+                    List<String> args = new ArrayList<>();
+                    java.util.Iterator<String> keys = condition.keys();
+                    while (keys.hasNext()) {
+                        String key = keys.next();
+                        if (!columns.contains(key))
+                            throw new IllegalArgumentException("Unknown column: " + key);
+                        Object value = condition.get(key);
+                        if (value == org.json.JSONObject.NULL || value instanceof org.json.JSONObject
+                                || value instanceof org.json.JSONArray)
+                            throw new IllegalArgumentException("Unsupported condition for " + key);
+                        if (sql.length() > 0) sql.append(" AND ");
+                        sql.append(key).append("=?");
+                        args.add(value instanceof Double || value instanceof Float
+                                ? java.math.BigDecimal.valueOf(((Number) value).doubleValue()).toPlainString()
+                                : String.valueOf(value));
+                    }
+                    where = sql.toString();
+                    whereArgs = args.toArray(new String[0]);
+                }
+                switch (kind) {
+                    case "insert":
+                        ids[i] = db.insertOrThrow(table, null,
+                                bridgeValues(columns, op.getJSONObject("values")));
+                        break;
+                    case "upsert":
+                        db.insertWithOnConflict(table, null,
+                                bridgeValues(columns, op.getJSONObject("values")),
+                                SQLiteDatabase.CONFLICT_REPLACE);
+                        break;
+                    case "update":
+                        db.update(table, bridgeValues(columns, op.getJSONObject("values")),
+                                where, whereArgs);
+                        break;
+                    case "delete":
+                        db.delete(table, where, whereArgs);
+                        break;
+                    default:
+                        throw new IllegalArgumentException("Unknown operation: " + kind);
+                }
+            }
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+        return ids;
+    }
+
     public synchronized String getTopBudgetPaceInsight() {
         List<BudgetEnvelope> budgets = getBudgets();
         Calendar now = Calendar.getInstance();

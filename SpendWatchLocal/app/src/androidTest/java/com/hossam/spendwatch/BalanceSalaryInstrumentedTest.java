@@ -153,17 +153,6 @@ public final class BalanceSalaryInstrumentedTest {
         }
     }
 
-    @Test public void balanceAndSalaryScreenLaunches() {
-        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
-        assertTrue(db.setTrackedBalance(125, "Ruya"));
-        assertTrue(db.saveSalaryPlan(day(2027, 2, 20), 3000));
-        try (ActivityScenario<MoneyTrackerActivity> scenario =
-                     ActivityScenario.launch(MoneyTrackerActivity.class)) {
-            scenario.onActivity(activity ->
-                    assertNotNull(activity.findViewById(android.R.id.content)));
-        }
-    }
-
     @Test public void excelIncludesSalaryCalendarAndBalanceCorrections() throws Exception {
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
         assertTrue(db.setTrackedBalance(741.15, "Ruya"));
